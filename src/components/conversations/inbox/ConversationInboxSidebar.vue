@@ -26,7 +26,6 @@ const props = defineProps<{
   providerTabs: ProviderTab[]
   hasMore?: boolean
   isFetchingMore?: boolean
-  isLive?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -136,17 +135,6 @@ onUnmounted(() => {
           {{ conversations.length }}
         </span>
       </div>
-      <span
-        v-if="isLive"
-        class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-500 border border-emerald-500/25"
-        :title="t('conversations.live_sync', 'Live auto-sync enabled')"
-      >
-        <span class="relative flex h-1.5 w-1.5">
-          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-          <span class="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500" />
-        </span>
-        Live
-      </span>
     </div>
 
     <!-- ── Row 2: Search Input with glassmorphic look ───────────────── -->

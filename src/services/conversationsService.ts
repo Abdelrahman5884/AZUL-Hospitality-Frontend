@@ -69,9 +69,26 @@ export const conversationsService = {
   /**
    * Get chat thread messages for a conversation.
    */
-  async getMessages(id: number | string): Promise<InboxMessageItem[]> {
-    const res = await api.get<ApiSuccessResponse<{ messages: InboxMessageItem[] }>>(`${BASE}/${id}/messages`)
+  async getMessages(id: number | string, afterId?: number): Promise<InboxMessageItem[]> {
+    const params = afterId && afterId > 0 ? { after_id: afterId } : undefined
+    const res = await api.get<ApiSuccessResponse<{ messages: InboxMessageItem[] }>>(`${BASE}/${id}/messages`, { params })
     return res.data.data?.messages || (res.data as any).messages || []
+  },
+
+  /**
+   * Get chat messages AND handoff status in ONE single lightweight HTTP request.
+   */
+  async getMessagesWithStatus(
+    id: number | string,
+    afterId?: number,
+  ): Promise<{ messages: InboxMessageItem[]; handoff: ConversationStatusResponse | null }> {
+    const params = afterId && afterId > 0 ? { after_id: afterId } : undefined
+    const res = await api.get<any>(`${BASE}/${id}/messages`, { params })
+    const body = res.data?.data || res.data || {}
+    return {
+      messages: body.messages || [],
+      handoff: body.handoff || null,
+    }
   },
 
   /**

@@ -170,8 +170,18 @@ const {
 } = useConversationChat(selectedConversationId)
 
 async function handleSendMessage() {
-  await sendMessage()
-  refreshConversationsSilently()
+  const activeId = selectedConversationId.value
+  const previewText = newMessage.value.trim()
+  if (activeId && previewText) {
+    updateSidebarPreview(activeId, previewText, 'Just now')
+  }
+  try {
+    await sendMessage()
+    refreshConversationsSilently()
+  } catch {
+    toast.error(t('conversations.send_error', 'Failed to send message. Please try again.'))
+    refreshConversationsSilently()
+  }
 }
 
 const {
@@ -214,11 +224,13 @@ function cancelHandoff() {
   pendingHandoffAction.value = null
 }
 
-// ── Real-Time (Laravel Echo + Smart Live Sync Fallback) ─────────────────────
+// ── Real-Time (Laravel Echo + Ultra-Fast Live Sync) ─────────────────────────
 let realtimeChannel: any = null
-let livePollTimer: ReturnType<typeof setInterval> | null = null
-const isLiveSyncActive = ref(true)
-const LIVE_POLL_INTERVAL_MS = 3000
+let chatSyncTimer: ReturnType<typeof setTimeout> | null = null
+let inboxSyncTimer: ReturnType<typeof setTimeout> | null = null
+let isSyncActive = false
+const ACTIVE_CHAT_SYNC_MS = 1000
+const SIDEBAR_SYNC_MS = 2200
 const WS_HEARTBEAT_INTERVAL_MS = 15000
 
 function isEchoConnected(): boolean {
@@ -227,30 +239,61 @@ function isEchoConnected(): boolean {
   return state === 'connected'
 }
 
-async function runLiveSyncTick() {
-  if (typeof document !== 'undefined' && document.hidden) return
+function updateSidebarPreview(convId: number, text: string, time: string) {
+  const idx = conversations.value.findIndex(c => c.id === convId)
+  if (idx === -1) return
+  const existing = conversations.value[idx]
+  if (!existing) return
+  const updated = { ...existing, text, time }
+  const next = [...conversations.value]
+  next.splice(idx, 1)
+  next.unshift(updated)
+  conversations.value = next
+}
 
-  const tasks: Promise<unknown>[] = [refreshConversationsSilently()]
-  if (selectedConversationId.value) {
-    tasks.push(refreshChatSilently())
+async function scheduleChatSync() {
+  if (!isSyncActive) return
+  if (typeof document === 'undefined' || !document.hidden) {
+    const activeId = selectedConversationId.value
+    if (activeId) {
+      const newest = await refreshChatSilently()
+      if (newest && selectedConversationId.value === activeId) {
+        updateSidebarPreview(activeId, newest.text, newest.time)
+      }
+    }
   }
-  await Promise.allSettled(tasks)
+  if (!isSyncActive) return
+  const delay = isEchoConnected() ? WS_HEARTBEAT_INTERVAL_MS : ACTIVE_CHAT_SYNC_MS
+  chatSyncTimer = setTimeout(scheduleChatSync, delay)
+}
+
+async function scheduleInboxSync() {
+  if (!isSyncActive) return
+  if (typeof document === 'undefined' || !document.hidden) {
+    await refreshConversationsSilently()
+  }
+  if (!isSyncActive) return
+  const delay = isEchoConnected() ? WS_HEARTBEAT_INTERVAL_MS : SIDEBAR_SYNC_MS
+  inboxSyncTimer = setTimeout(scheduleInboxSync, delay)
 }
 
 function handleVisibilityOrFocus() {
-  if (typeof document !== 'undefined' && !document.hidden) {
-    runLiveSyncTick()
+  if (typeof document !== 'undefined' && !document.hidden && isSyncActive) {
+    refreshConversationsSilently()
+    if (selectedConversationId.value) {
+      refreshChatSilently()
+    }
   }
 }
 
 function startLiveSync() {
   stopLiveSync()
-  isLiveSyncActive.value = true
+  isSyncActive = true
 
-  const intervalMs = isEchoConnected() ? WS_HEARTBEAT_INTERVAL_MS : LIVE_POLL_INTERVAL_MS
-  livePollTimer = setInterval(() => {
-    runLiveSyncTick()
-  }, intervalMs)
+  const chatDelay = isEchoConnected() ? WS_HEARTBEAT_INTERVAL_MS : ACTIVE_CHAT_SYNC_MS
+  const inboxDelay = isEchoConnected() ? WS_HEARTBEAT_INTERVAL_MS : SIDEBAR_SYNC_MS
+  chatSyncTimer = setTimeout(scheduleChatSync, chatDelay)
+  inboxSyncTimer = setTimeout(scheduleInboxSync, inboxDelay)
 
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', handleVisibilityOrFocus)
@@ -261,9 +304,14 @@ function startLiveSync() {
 }
 
 function stopLiveSync() {
-  if (livePollTimer) {
-    clearInterval(livePollTimer)
-    livePollTimer = null
+  isSyncActive = false
+  if (chatSyncTimer) {
+    clearTimeout(chatSyncTimer)
+    chatSyncTimer = null
+  }
+  if (inboxSyncTimer) {
+    clearTimeout(inboxSyncTimer)
+    inboxSyncTimer = null
   }
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
@@ -390,7 +438,6 @@ onUnmounted(() => {
           :provider-tabs="providerTabs"
           :has-more="hasMore"
           :is-fetching-more="isFetchingMore"
-          :is-live="isLiveSyncActive"
           @update:search-query="searchQuery = $event"
           @select-conversation="selectConversation"
           @set-channel-tab="setChannelTab"

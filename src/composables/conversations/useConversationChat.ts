@@ -47,13 +47,19 @@ export function useConversationChat(conversationId: Ref<number | null>) {
   async function loadMessages(id: number) {
     isLoading.value = true
     try {
-      const [msgs, stat] = await Promise.all([
-        conversationsService.getMessages(id).catch(() => []),
-        conversationsService.getStatus(id).catch(() => null),
-      ])
+      const res = await conversationsService.getMessagesWithStatus(id).catch(() => null)
       if (conversationId.value !== id) return
-      messages.value = msgs
-      status.value = stat
+      if (res) {
+        messages.value = res.messages
+        if (res.handoff) {
+          status.value = res.handoff
+        } else {
+          status.value = await conversationsService.getStatus(id).catch(() => null)
+        }
+      } else {
+        messages.value = []
+        status.value = null
+      }
     } finally {
       if (conversationId.value === id) {
         isLoading.value = false
@@ -61,41 +67,85 @@ export function useConversationChat(conversationId: Ref<number | null>) {
     }
   }
 
-  async function refreshChatSilently() {
+  async function refreshChatSilently(): Promise<InboxMessageItem | null> {
     const id = conversationId.value
-    if (!id || isLoading.value || isSending.value || isSilentRefreshing) return
+    if (!id || isLoading.value || isSending.value || isSilentRefreshing) return null
 
     isSilentRefreshing = true
     try {
-      const [msgs, stat] = await Promise.all([
-        conversationsService.getMessages(id).catch(() => null),
-        conversationsService.getStatus(id).catch(() => null),
-      ])
+      // Single ultra-light request fetching ONLY new messages (delta via after_id) + live handoff status
+      const lastConfirmedId = messages.value.reduce(
+        (max, m) => (m.id > 0 && m.id > max ? m.id : max),
+        0,
+      )
+
+      const res = await conversationsService.getMessagesWithStatus(
+        id,
+        lastConfirmedId > 0 ? lastConfirmedId : undefined,
+      ).catch(() => null)
 
       // Discard stale response if user switched conversations while polling
-      if (conversationId.value !== id) return
+      if (conversationId.value !== id || !res) return null
 
-      if (msgs && messagesChanged(messages.value, msgs)) {
-        messages.value = msgs
+      let newestMessage: InboxMessageItem | null = null
+
+      if (lastConfirmedId > 0) {
+        // Delta append: only new messages after lastConfirmedId
+        if (res.messages.length > 0) {
+          const existingIds = new Set(messages.value.map(m => m.id))
+          const fresh = res.messages.filter(m => !existingIds.has(m.id))
+          if (fresh.length > 0) {
+            messages.value = [...messages.value, ...fresh]
+            newestMessage = fresh[fresh.length - 1] || null
+          }
+        }
+      } else if (messagesChanged(messages.value, res.messages)) {
+        messages.value = res.messages
+        newestMessage = res.messages[res.messages.length - 1] || null
       }
-      if (stat && statusChanged(status.value, stat)) {
-        status.value = stat
+
+      if (res.handoff && statusChanged(status.value, res.handoff)) {
+        status.value = res.handoff
       }
+
+      return newestMessage
     } finally {
       isSilentRefreshing = false
     }
   }
 
   async function sendMessage() {
-    if (!conversationId.value || !newMessage.value.trim()) return
+    const targetId = conversationId.value
+    const text = newMessage.value.trim()
+    if (!targetId || !text) return
+
+    // Optimistic UI: show the staff bubble immediately (0ms!) and clear input
+    const tempId = -Date.now()
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    const optimisticMsg: InboxMessageItem = {
+      id: tempId,
+      sender_type: 'staff',
+      text,
+      time: nowTime,
+      created_at: new Date().toISOString(),
+      status: 'sending',
+    }
+    messages.value = [...messages.value, optimisticMsg]
+    newMessage.value = ''
 
     isSending.value = true
     try {
-      const sentMsg = await conversationsService.sendMessage(conversationId.value, newMessage.value)
-      if (!messages.value.some(m => m.id === sentMsg.id)) {
-        messages.value.push(sentMsg)
+      const sentMsg = await conversationsService.sendMessage(targetId, text)
+      if (conversationId.value === targetId) {
+        messages.value = messages.value.map(m => (m.id === tempId ? sentMsg : m))
       }
-      newMessage.value = ''
+    } catch (err) {
+      // Rollback optimistic message and restore input text on failure
+      if (conversationId.value === targetId) {
+        messages.value = messages.value.filter(m => m.id !== tempId)
+        newMessage.value = text
+      }
+      throw err
     } finally {
       isSending.value = false
     }
