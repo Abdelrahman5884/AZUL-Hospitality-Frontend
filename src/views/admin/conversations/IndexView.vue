@@ -187,6 +187,7 @@ async function handleSendMessage() {
 const {
   details: activeConversation,
   isLoading: isPropsLoading,
+  refreshDetailsSilently,
 } = useConversationProperties(selectedConversationId)
 
 // ── Handoff UI logic ─────────────────────────────────────────────────────────
@@ -259,6 +260,7 @@ async function scheduleChatSync() {
       const newest = await refreshChatSilently()
       if (newest && selectedConversationId.value === activeId) {
         updateSidebarPreview(activeId, newest.text, newest.time)
+        refreshDetailsSilently()
       }
     }
   }

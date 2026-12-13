@@ -1,17 +1,37 @@
-import { ref, watch } from 'vue'
+import { ref, watch, type Ref } from 'vue'
 import { conversationsService } from '@/services/conversationsService'
 import type { InboxConversationDetail } from '@/types/entities/conversation'
 
 export function useConversationProperties(conversationId: Ref<number | null>) {
   const details = ref<InboxConversationDetail | null>(null)
   const isLoading = ref(false)
+  let isSilentRefreshing = false
 
   async function loadDetails(id: number) {
     isLoading.value = true
     try {
-      details.value = await conversationsService.getConversation(id).catch(() => null)
+      const data = await conversationsService.getConversation(id).catch(() => null)
+      if (conversationId.value === id) {
+        details.value = data
+      }
     } finally {
-      isLoading.value = false
+      if (conversationId.value === id) {
+        isLoading.value = false
+      }
+    }
+  }
+
+  async function refreshDetailsSilently() {
+    const id = conversationId.value
+    if (!id || isLoading.value || isSilentRefreshing) return
+    isSilentRefreshing = true
+    try {
+      const data = await conversationsService.getConversation(id).catch(() => null)
+      if (conversationId.value === id && data) {
+        details.value = data
+      }
+    } finally {
+      isSilentRefreshing = false
     }
   }
 
@@ -27,5 +47,6 @@ export function useConversationProperties(conversationId: Ref<number | null>) {
     details,
     isLoading,
     loadDetails,
+    refreshDetailsSilently,
   }
 }
