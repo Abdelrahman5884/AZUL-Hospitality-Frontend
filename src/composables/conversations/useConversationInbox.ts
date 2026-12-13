@@ -105,10 +105,36 @@ export function useConversationInbox() {
   const currentPage = ref(1)
   const hasMore = ref(false)
   const isFetchingMore = ref(false)
+  let isSilentRefreshing = false
+
+  function conversationsChanged(prev: InboxConversationItem[], next: InboxConversationItem[]): boolean {
+    if (prev.length !== next.length) return true
+    for (let i = 0; i < next.length; i++) {
+      const a = prev[i]
+      const b = next[i]
+      if (
+        !a ||
+        !b ||
+        a.id !== b.id ||
+        a.text !== b.text ||
+        a.time !== b.time ||
+        a.unread_count !== b.unread_count ||
+        a.contact_name !== b.contact_name
+      ) {
+        return true
+      }
+    }
+    return false
+  }
 
   // ── Actions ───────────────────────────────────────────────────────────────
-  async function fetchConversations(page = 1) {
-    if (page === 1) {
+  async function fetchConversations(page = 1, options?: { silent?: boolean }) {
+    const silent = !!options?.silent
+
+    if (silent) {
+      if (isSilentRefreshing || isLoading.value) return
+      isSilentRefreshing = true
+    } else if (page === 1) {
       isLoading.value = true
       currentPage.value = 1
     } else {
@@ -122,21 +148,51 @@ export function useConversationInbox() {
       })
 
       if (Array.isArray(res)) {
-        conversations.value = res
+        if (!silent || conversationsChanged(conversations.value, res)) {
+          conversations.value = res
+        }
         hasMore.value = false
       } else {
+        const incoming = res.data || []
         if (page === 1) {
-          conversations.value = res.data || []
+          let nextList = incoming
+          // Preserve already-loaded pagination pages during silent refresh
+          if (silent && currentPage.value > 1 && conversations.value.length > incoming.length) {
+            const freshIds = new Set(incoming.map(item => item.id))
+            const olderItems = conversations.value.filter(item => !freshIds.has(item.id))
+            nextList = [...incoming, ...olderItems]
+          }
+          if (!silent || conversationsChanged(conversations.value, nextList)) {
+            conversations.value = nextList
+          }
+          if (!silent) {
+            hasMore.value = !!res.hasMore
+            currentPage.value = 1
+          }
         } else {
-          conversations.value = [...conversations.value, ...(res.data || [])]
+          const existingIds = new Set(conversations.value.map(item => item.id))
+          const deduped = incoming.filter(item => !existingIds.has(item.id))
+          conversations.value = [...conversations.value, ...deduped]
+          hasMore.value = !!res.hasMore
+          currentPage.value = page
         }
-        hasMore.value = !!res.hasMore
-        currentPage.value = page
+      }
+    } catch (err) {
+      if (!silent) {
+        throw err
       }
     } finally {
-      isLoading.value = false
-      isFetchingMore.value = false
+      if (silent) {
+        isSilentRefreshing = false
+      } else {
+        isLoading.value = false
+        isFetchingMore.value = false
+      }
     }
+  }
+
+  async function refreshConversationsSilently() {
+    await fetchConversations(1, { silent: true })
   }
 
   async function loadMore() {
@@ -189,6 +245,7 @@ export function useConversationInbox() {
     hasActiveFilters,
 
     fetchConversations,
+    refreshConversationsSilently,
     loadMore,
     selectConversation,
     setChannelTab,

@@ -150,7 +150,7 @@ const {
   isFetchingMore,
   selectConversation,
   setChannelTab,
-  fetchConversations,
+  refreshConversationsSilently,
   loadMore,
 } = useConversationInbox()
 
@@ -166,7 +166,13 @@ const {
   newMessage,
   sendMessage,
   toggleHandoff,
+  refreshChatSilently,
 } = useConversationChat(selectedConversationId)
+
+async function handleSendMessage() {
+  await sendMessage()
+  refreshConversationsSilently()
+}
 
 const {
   details: activeConversation,
@@ -188,6 +194,7 @@ async function confirmHandoff() {
   isTogglingHandoff.value = true
   try {
     await toggleHandoff()
+    refreshConversationsSilently()
     if (pendingHandoffAction.value === 'handoff') {
       toast.info(t('conversations.staff_mode_toast', 'AI paused — conversation taken over by staff.'))
     } else {
@@ -207,8 +214,64 @@ function cancelHandoff() {
   pendingHandoffAction.value = null
 }
 
-// ── Real-Time (Laravel Echo + Reverb) ────────────────────────────────────────
+// ── Real-Time (Laravel Echo + Smart Live Sync Fallback) ─────────────────────
 let realtimeChannel: any = null
+let livePollTimer: ReturnType<typeof setInterval> | null = null
+const isLiveSyncActive = ref(true)
+const LIVE_POLL_INTERVAL_MS = 3000
+const WS_HEARTBEAT_INTERVAL_MS = 15000
+
+function isEchoConnected(): boolean {
+  const echoInstance = getEcho()
+  const state = (echoInstance as any)?.connector?.pusher?.connection?.state
+  return state === 'connected'
+}
+
+async function runLiveSyncTick() {
+  if (typeof document !== 'undefined' && document.hidden) return
+
+  const tasks: Promise<unknown>[] = [refreshConversationsSilently()]
+  if (selectedConversationId.value) {
+    tasks.push(refreshChatSilently())
+  }
+  await Promise.allSettled(tasks)
+}
+
+function handleVisibilityOrFocus() {
+  if (typeof document !== 'undefined' && !document.hidden) {
+    runLiveSyncTick()
+  }
+}
+
+function startLiveSync() {
+  stopLiveSync()
+  isLiveSyncActive.value = true
+
+  const intervalMs = isEchoConnected() ? WS_HEARTBEAT_INTERVAL_MS : LIVE_POLL_INTERVAL_MS
+  livePollTimer = setInterval(() => {
+    runLiveSyncTick()
+  }, intervalMs)
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus)
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('focus', handleVisibilityOrFocus)
+  }
+}
+
+function stopLiveSync() {
+  if (livePollTimer) {
+    clearInterval(livePollTimer)
+    livePollTimer = null
+  }
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
+  }
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('focus', handleVisibilityOrFocus)
+  }
+}
 
 function setupRealtimeListeners() {
   const echoInstance = getEcho()
@@ -245,9 +308,9 @@ function setupRealtimeListeners() {
         })
       }
     }
-    
-    // Refresh inbox
-    fetchConversations()
+
+    // Refresh inbox silently without flashing skeleton
+    refreshConversationsSilently()
   })
 
   realtimeChannel.listen('.conversation.handoff.updated', (event: any) => {
@@ -272,9 +335,11 @@ function cleanupRealtimeListeners() {
 
 onMounted(() => {
   setupRealtimeListeners()
+  startLiveSync()
 })
 
 onUnmounted(() => {
+  stopLiveSync()
   cleanupRealtimeListeners()
 })
 </script>
@@ -325,6 +390,7 @@ onUnmounted(() => {
           :provider-tabs="providerTabs"
           :has-more="hasMore"
           :is-fetching-more="isFetchingMore"
+          :is-live="isLiveSyncActive"
           @update:search-query="searchQuery = $event"
           @select-conversation="selectConversation"
           @set-channel-tab="setChannelTab"
@@ -366,7 +432,7 @@ onUnmounted(() => {
           :is-fullscreen="isChatExpanded"
           :is-properties-visible="isPropertiesOpen"
           @update:new-message="newMessage = $event"
-          @send-message="sendMessage"
+          @send-message="handleSendMessage"
           @toggle-handoff="requestHandoffToggle"
           @zoom-in="zoomIn"
           @zoom-out="zoomOut"

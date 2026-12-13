@@ -25,6 +25,49 @@ export function useNotificationListener() {
 
   // Track subscribed channel names for cleanup
   const subscribedChannels: string[] = []
+  let notificationPollTimer: ReturnType<typeof setInterval> | null = null
+  let lastKnownUnreadCount: number | null = null
+  const NOTIFICATION_POLL_MS = 15_000
+
+  function startNotificationPolling() {
+    stopNotificationPolling()
+    if (!authStore.user) return
+
+    isListening.value = true
+    lastKnownUnreadCount = notifStore.unreadCount
+
+    notificationPollTimer = setInterval(async () => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      if (!authStore.user) return
+
+      try {
+        const nextCount = await notifStore.fetchUnreadCount(true)
+        if (lastKnownUnreadCount !== null && nextCount > lastKnownUnreadCount) {
+          await notifStore.fetchNotifications(1)
+          const newest = notifStore.notifications[0]
+          if (newest && !recentlySeenIds.has(newest.id)) {
+            recentlySeenIds.add(newest.id)
+            setTimeout(() => recentlySeenIds.delete(newest.id), 15_000)
+            showNotificationToast(newest)
+            if (notifStore.settings?.sound_enabled !== false) {
+              playNotificationSound()
+            }
+          }
+        }
+        lastKnownUnreadCount = nextCount
+      }
+      catch {
+        // Ignore transient polling failures
+      }
+    }, NOTIFICATION_POLL_MS)
+  }
+
+  function stopNotificationPolling() {
+    if (notificationPollTimer) {
+      clearInterval(notificationPollTimer)
+      notificationPollTimer = null
+    }
+  }
 
   // Deduplication: track recently seen notification IDs to prevent
   // duplicate toasts when the same event arrives on multiple channels
@@ -35,22 +78,24 @@ export function useNotificationListener() {
    * Call after successful authentication.
    */
   function subscribe() {
-    // Skip if real-time is explicitly disabled
+    const user = authStore.user
+    if (!user) {
+      console.info('[NotificationListener] No authenticated user — skipping subscription.')
+      return
+    }
+
+    // Fall back to lightweight live polling if WebSocket/Reverb is disabled or unavailable
     const reverbEnabled = import.meta.env.VITE_REVERB_ENABLED
     if (reverbEnabled === 'false' || reverbEnabled === '0') {
-      console.info('[NotificationListener] Real-time disabled (VITE_REVERB_ENABLED=false).')
+      console.info('[NotificationListener] Reverb disabled — starting live notification polling.')
+      startNotificationPolling()
       return
     }
 
     const echo = getEcho()
     if (!echo) {
-      console.info('[NotificationListener] Echo not available — real-time disabled.')
-      return
-    }
-
-    const user = authStore.user
-    if (!user) {
-      console.info('[NotificationListener] No authenticated user — skipping subscription.')
+      console.info('[NotificationListener] Echo not available — starting live notification polling.')
+      startNotificationPolling()
       return
     }
 
@@ -203,6 +248,7 @@ export function useNotificationListener() {
    * Unsubscribe from all notification channels.
    */
   function unsubscribe() {
+    stopNotificationPolling()
     const echo = getEcho()
     if (echo) {
       subscribedChannels.forEach((channel) => {
