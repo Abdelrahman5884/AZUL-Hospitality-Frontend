@@ -572,8 +572,8 @@ onUnmounted(() => {
         <template v-else>
           <AlertDialogHeader>
             <div class="flex items-center gap-3 mb-2">
-              <div class="w-12 h-12 rounded-xl bg-emerald-500/15 flex items-center justify-center">
-                <HugeiconsIcon :icon="SparklesIcon" :size="24" class="text-emerald-400" />
+              <div class="w-12 h-12 rounded-xl bg-primary/15 flex items-center justify-center">
+                <HugeiconsIcon :icon="SparklesIcon" :size="24" class="text-primary" />
               </div>
               <div>
                 <AlertDialogTitle class="text-lg">{{ t('conversations.resume_ai_title', 'Resume AI Bot?') }}</AlertDialogTitle>
@@ -589,7 +589,7 @@ onUnmounted(() => {
               {{ t('common.cancel', 'Cancel') }}
             </Button>
             <Button
-              class="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 min-w-[140px]"
+              class="bg-primary hover:bg-primary/90 text-primary-foreground gap-1.5 min-w-[140px]"
               :disabled="isTogglingHandoff"
               @click="confirmHandoff"
             >

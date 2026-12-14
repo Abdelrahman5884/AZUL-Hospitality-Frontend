@@ -65,14 +65,11 @@ function getProviderColorClass(channelBadgeName: string | null | undefined) {
           <HugeiconsIcon :icon="ArrowLeft01Icon" :size="18" class="rtl:rotate-180" />
         </button>
 
-        <!-- Monogram Avatar with Online Pulse -->
+        <!-- Monogram Avatar -->
         <div class="relative shrink-0">
           <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-primary/20 via-primary/10 to-primary/5 border border-primary/30 flex items-center justify-center font-bold text-xs sm:text-sm text-primary shadow-xs">
             {{ conversation.avatar_initials || '?' }}
           </div>
-          <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-card flex items-center justify-center">
-            <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-          </span>
         </div>
 
         <div class="flex flex-col min-w-0 justify-center">
@@ -145,13 +142,13 @@ function getProviderColorClass(channelBadgeName: string | null | undefined) {
           class="shrink-0 flex items-center justify-center h-8 sm:h-9 px-3 rounded-xl border transition-all duration-300 shadow-xs cursor-pointer"
           :class="status.is_ai_paused
             ? 'bg-blue-500/10 border-blue-500/30 text-blue-400 hover:bg-blue-500/20 shadow-blue-500/10'
-            : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 shadow-emerald-500/10'"
+            : 'bg-primary/10 border-primary/30 text-primary hover:bg-primary/20 shadow-primary/10'"
           @click="emit('toggleHandoff')"
           :title="status.is_ai_paused ? t('conversations.resume_ai_tooltip', 'Click to resume AI') : t('conversations.take_over_tooltip', 'Click to take over')"
         >
           <span
             class="w-2 h-2 rounded-full mr-2"
-            :class="status.is_ai_paused ? 'bg-blue-400' : 'bg-emerald-400 animate-pulse'"
+            :class="status.is_ai_paused ? 'bg-blue-400' : 'bg-primary animate-pulse'"
           />
           <HugeiconsIcon
             :icon="status.is_ai_paused ? UserGroupIcon : SparklesIcon"
@@ -195,7 +192,7 @@ function getProviderColorClass(channelBadgeName: string | null | undefined) {
       class="px-4 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold border-t transition-colors duration-300"
       :class="status.is_ai_paused
         ? 'bg-blue-500/10 text-blue-400 border-blue-500/20'
-        : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'"
+        : 'bg-muted/35 text-muted-foreground border-border/50'"
     >
       <div class="flex items-center gap-2 truncate">
         <HugeiconsIcon :icon="status.is_ai_paused ? UserGroupIcon : SparklesIcon" :size="14" class="shrink-0" />

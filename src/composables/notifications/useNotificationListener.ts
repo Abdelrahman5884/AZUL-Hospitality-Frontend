@@ -27,7 +27,7 @@ export function useNotificationListener() {
   const subscribedChannels: string[] = []
   let notificationPollTimer: ReturnType<typeof setInterval> | null = null
   let lastKnownUnreadCount: number | null = null
-  const NOTIFICATION_POLL_MS = 15_000
+  const NOTIFICATION_POLL_MS = 4_000
 
   function startNotificationPolling() {
     stopNotificationPolling()
